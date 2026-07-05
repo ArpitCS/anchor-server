@@ -1,0 +1,102 @@
+version: '3.9'
+
+services:
+  # ── Elasticsearch ──────────────────────────────────────────────────────────
+  elasticsearch:
+    image: elasticsearch:8.13.4
+    container_name: location_es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false      # dev only — enable in prod
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - '9200:9200'
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -s http://localhost:9200/_cluster/health | grep -q "\"status\":\"green\"\|\"status\":\"yellow\""']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Kibana (ES UI) ─────────────────────────────────────────────────────────
+  kibana:
+    image: kibana:8.13.4
+    container_name: location_kibana
+    ports:
+      - '5601:5601'
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  # ── Redis ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: location_redis
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Redis Insight (Redis UI) ───────────────────────────────────────────────
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: location_redis_insight
+    ports:
+      - '5540:5540'
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ── HyperDX (OTEL APM) ────────────────────────────────────────────────────
+  # Self-hosted HyperDX — all-in-one: collector + UI + storage
+  hyperdx:
+    image: hyperdx/hyperdx-local:latest
+    container_name: location_hyperdx
+    ports:
+      - '8080:8080'   # HyperDX UI
+      - '4318:4318'   # OTLP HTTP collector
+      - '4317:4317'   # OTLP gRPC collector
+    environment:
+      - HYPERDX_API_KEY=local-dev-key    # only used in cloud mode
+    volumes:
+      - hyperdx_data:/data
+
+  # ── NestJS app (optional — or run locally with npm) ───────────────────────
+  app:
+    build:
+      context: .
+      target: development
+    container_name: location_app
+    ports:
+      - '3000:3000'
+    env_file:
+      - .env
+    environment:
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - REDIS_URL=redis://redis:6379
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://hyperdx:4318
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: npm run start:dev
+    profiles:
+      - full   # only starts with: docker compose --profile full up
+
+volumes:
+  es_data:
+  redis_data:
+  hyperdx_data:

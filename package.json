@@ -20,7 +20,9 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "local": "NODE_ENV=local nest start --watch",
     "dev": "NODE_ENV=dev nest start --watch",
-    "prod": "NODE_ENV=prod node dist/main"
+    "prod": "NODE_ENV=prod node dist/main",
+    "dependency:up": "docker compose -f docker-compose.yml up -d",
+    "dependency:down": "docker compose -f docker-compose.yml down"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
